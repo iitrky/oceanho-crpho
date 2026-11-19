@@ -1,0 +1,18 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite the accompanying paper."
+title: "OceanHO: risk-controlled predictive handover for 5G ocean IoT buoys"
+authors:
+  - family-names: "[Surname]"
+    given-names: "[Given names]"
+version: "1.0.0"
+date-released: "2026-11-19"
+license: MIT
+preferred-citation:
+  type: article
+  title: "Conformal Risk Controlled Predictive Handover for Energy Efficient 5G Ocean IoT Buoys"
+  authors:
+    - family-names: "[Surname]"
+      given-names: "[Given names]"
+  journal: "IETE Technical Review"
+  year: 2026
+  notes: "Under review"
