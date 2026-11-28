@@ -1,23 +1,28 @@
-# OceanHO: Risk-Controlled Predictive Handover for 5G Ocean IoT Buoys
+# OceanHO: Sea-State Adaptive Conformal Handover Control for 5G Ocean IoT Buoys
 
-Official code for the paper **"Conformal Risk Controlled Predictive Handover for Energy Efficient 5G Ocean IoT Buoys"** (submitted to *IETE Technical Review*).
+Official code for the paper **"Sea State Adaptive Conformal Handover Control for Energy Efficient 5G Ocean IoT Buoys"** (submitted to *IETE Technical Review*).
 
-OceanHO is a pure-NumPy sandbox for 5G NR mobility at sea. It simulates drifting and moored buoys, wave-induced heave, tilt and crest diffraction, rough-sea two-ray propagation and the 3GPP connected-mode procedures (L3 filtering, A3, CHO, RLM/RLF, RRM relaxation) with an energy model. On top of it, **CR-PHO** adds:
+OceanHO is a pure-NumPy sandbox for 5G NR mobility at sea. It simulates drifting and moored buoys, wave-induced heave, tilt and crest diffraction, rough-sea two-ray propagation and the 3GPP connected-mode procedures (L3 filtering, A3, CHO, RLM/RLF, RRM relaxation) with an energy model. On top of it, **CR-PHO+** adds:
 
 * a two-head temporal attention predictor (next serving cell, and the probability that a handover will be needed within 30 s);
-* Learn-then-Test risk gating of handover and stay decisions, with a finite-sample error bound;
+* sea-state-conditional Learn-then-Test certification of stay and handover decisions (calm / moderate / rough bins from the buoy's IMU);
+* conformal candidate sets that limit CHO preparation, with guaranteed coverage of the true target;
 * Mondrian-conformal control of neighbour-measurement relaxation;
-* fallback to standard conditional handover (CHO) whenever the model is not certified.
+* an online risk-control loop driven by delayed self-labels from the buoy's own measurements, with a long-run error bound valid under any sea-state sequence;
+* fallback to standard CHO whenever a decision is not certified.
 
 ## Key results (3 seeds, 60 test buoys each, simulation)
 
-| Scheme | HO/h | HOF+RLF/h | Outage s/h | Energy J/h |
-| --- | --- | --- | --- | --- |
-| A3 (3 dB / 320 ms) | 77.6 | 4.78 | 6.15 | 59.0 |
-| CHO | 82.4 | 0.19 | 2.62 | 59.3 |
-| A3-Robust + edge relaxation | 7.9 | 2.18 | 1.98 | 22.6 |
-| HGB predictor (uncalibrated) | 61.6 | 11.37 | 10.94 | 60.2 |
-| **CR-PHO (proposed)** | **18.2** | **0.49** | **0.94** | **24.4** |
+| Scheme | HO/h | Prep/h | HOF+RLF/h | Outage s/h | Energy J/h |
+| --- | --- | --- | --- | --- | --- |
+| A3 (3 dB / 320 ms) | 77.6 | 0 | 4.78 | 6.15 | 59.0 |
+| CHO | 82.4 | 229 | 0.19 | 2.62 | 59.3 |
+| A3-Robust + edge relaxation | 7.9 | 0 | 2.18 | 1.98 | 22.6 |
+| HGB predictor (uncalibrated) | 61.6 | 271 | 11.37 | 10.94 | 60.2 |
+| CR-PHO (offline calibration) | 18.2 | 195 | 0.49 | 0.94 | 24.4 |
+| **CR-PHO+ (proposed)** | **8.6** | **44** | **0.60** | **0.74** | **26.1** |
+
+Under four shifted conditions (U = 15 m/s, 2.6 m/s tides, unseen layout, 5 to 15 m/s storm), only CR-PHO+ kept all three audited error rates (stay error, relaxation miss, CHO-set coverage) on target. CHO keeps fewer radio link failures; see the paper for the full trade-off.
 
 The full tables are in `results/tables.md`. Every number in the paper can be regenerated with `reproduce.sh`.
 
@@ -35,7 +40,7 @@ sensitivity.py           sensitivity to alpha_HO and delta_r
 make_system_figs.py      Figures 1-3 (system model views)
 make_result_figs.py      Tables 4-7 and Figures 4-6 from results/results.json
 reproduce.sh             one-command reproduction
-tests/test_core.py       unit tests
+tests/test_core.py       unit tests (incl. numerical check of the online bound)
 docs/IMPLEMENTATION.md   module-by-module implementation guide mapped to the paper's equations
 figures/                 the six paper figures (300 dpi)
 results/                 results.json, tables.md, sensitivity.json, run logs
@@ -64,7 +69,7 @@ QUICK=1 python run_experiments.py --seeds 0 --out results_quick   # few-minute s
 ## Full reproduction
 
 ```bash
-bash reproduce.sh                # about 1 h on 2 CPU cores
+bash reproduce.sh                # about 1.5 h on 2 CPU cores (8 GB RAM: run seeds one or two at a time)
 ```
 
 ## Using the sandbox in your own work

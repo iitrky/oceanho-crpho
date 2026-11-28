@@ -41,5 +41,5 @@ for d in (0.01, 0.02, 0.05, 0.10, 0.20):
                                       relax="pred", t_relax=tr_), seed=3))
     out["delta_r"][d] = dict(tau=float(tr_), **{kk: r[kk] for kk in ("ho", "fail", "out", "energy", "relax")})
     print("delta_r", d, out["delta_r"][d], flush=True)
-json.dump(out, open("results/sensitivity.json", "w"), indent=1)
+json.dump(out, open("results/sensitivity_offline_alphaHO.json", "w"), indent=1)
 print(f"done {time.time()-t0:.0f}s")

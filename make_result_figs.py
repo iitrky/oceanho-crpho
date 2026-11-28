@@ -12,8 +12,11 @@ PROP, BASE, ACC = "#2563eb", "#9ca3af", "#ea580c"
 
 R = json.load(open(sys.argv[1] if len(sys.argv) > 1 else "results/results.json"))
 seeds = sorted(R)
-MAIN = ["A3-Std", "A3-Robust", "A3-Rel16", "A3-Robust-Edge", "CHO", "KF-PHO", "DNN-PHO", "HGB-PHO", "Proposed"]
-ABL = ["Proposed", "w/o attention", "w/o physics", "w/o risk control", "w/o stay gate", "w/o relaxation"]
+MAIN = ["A3-Std", "A3-Robust", "A3-Rel16", "A3-Robust-Edge", "CHO", "KF-PHO", "DNN-PHO", "HGB-PHO",
+        "CR-PHO (offline)", "Proposed"]
+ABL = ["Proposed", "w/o online adaptation", "w/o sea-state bins", "w/o conformal CHO sets", "w/o attention",
+       "w/o physics", "w/o risk control", "w/o stay gate", "w/o relaxation"]
+OODS = (("very_rough", "U = 15 m/s"), ("fast_tide", "Tide 2.6 m/s"), ("new_layout", "New layout"), ("storm", "Storm 5 to 15 m/s"))
 
 
 def agg(path):
@@ -33,7 +36,7 @@ def f(m, s, d=2):
 
 def table_main():
     cols = [("ho", "HO/h", 1), ("pp_ratio", "Ping-pong", 2), ("hof", "HOF/h", 2), ("rlf", "RLF/h", 2),
-            ("out", "Outage s/h", 2), ("lowsinr", "SINR<−3 dB s/h", 1), ("se", "SE b/s/Hz", 3), ("energy", "Energy J/h", 1)]
+            ("out", "Outage s/h", 2), ("lowsinr", "SINR<\u22123 dB s/h", 1), ("prep", "Prep/h", 0), ("energy", "Energy J/h", 1)]
     lines = ["| Scheme | " + " | ".join(c[1] for c in cols) + " |", "| --- " * (len(cols) + 1) + "|"]
     for p in MAIN:
         row = [f(*agg(["policy", p, k]), d) for k, _, d in cols]
@@ -68,10 +71,10 @@ def table_robust_ood():
     cols = [("ho", "HO/h", 1), ("fail", "Failures/h", 2), ("out", "Outage s/h", 2), ("energy", "Energy J/h", 1)]
     lines = ["| Condition | Scheme | " + " | ".join(c[1] for c in cols) + " |", "| --- " * (len(cols) + 2) + "|"]
     for cond, lab in (("noise3dB", "L1 error 3 dB"), ("gnss_off", "GNSS velocity lost")):
-        for p in ("A3-Std", "A3-Robust-Edge", "CHO", "HGB-PHO", "Proposed"):
+        for p in ("A3-Robust-Edge", "CHO", "CR-PHO (offline)", "Proposed"):
             lines.append(f"| {lab} | {p} | " + " | ".join(f(*agg(["robust", f"{p}|{cond}", k]), d) for k, _, d in cols) + " |")
-    for cond, lab in (("very_rough", "OOD U = 15 m/s"), ("fast_tide", "OOD tide 2.6 m/s"), ("new_layout", "OOD new layout")):
-        for p in ("A3-Std", "A3-Robust-Edge", "CHO", "HGB-PHO", "Proposed"):
+    for cond, lab in OODS:
+        for p in ("A3-Std", "A3-Robust-Edge", "CHO", "HGB-PHO", "CR-PHO (offline)", "Proposed"):
             lines.append(f"| {lab} | {p} | " + " | ".join(f(*agg(["ood", cond, p, k]), d) for k, _, d in cols) + " |")
     return "\n".join(lines)
 
@@ -80,14 +83,71 @@ def table_ood_pred():
     cols = [("acc", "Accuracy", 3), ("ece", "ECE", 4), ("risk_stay", "Stay risk", 4), ("cov_stay", "Stay coverage", 3), ("relax_miss", "Relax miss", 3)]
     lines = ["| Test set | " + " | ".join(c[1] for c in cols) + " |", "| --- " * (len(cols) + 1) + "|"]
     lines.append("| In-distribution | " + " | ".join(f(*agg(["pred", "prop", c]), d) for c, _, d in cols) + " |")
-    for cond, lab in (("very_rough", "U = 15 m/s"), ("fast_tide", "Tide 2.6 m/s"), ("new_layout", "New layout")):
+    for cond, lab in OODS:
         lines.append(f"| {lab} | " + " | ".join(f(*agg(["ood", cond, "pred", c]), d) for c, _, d in cols) + " |")
     return "\n".join(lines)
 
 
+def table_audit():
+    cols = [("stay_joint", "Stay error (target 0.005)", 4), ("relax_miss", "Relax miss (target 0.05)", 3),
+            ("set_cov", "CHO-set coverage (target 0.95)", 3), ("fail", "Failures/h", 2), ("energy", "Energy J/h", 1)]
+    lines = ["| Test set | Scheme | " + " | ".join(c[1] for c in cols) + " |", "| --- " * (len(cols) + 2) + "|"]
+    rows = [("In-distribution", ["policy"])] + [(lab, ["ood", c]) for c, lab in OODS]
+    for lab, path in rows:
+        for p in ("CR-PHO (offline)", "w/o online adaptation", "Proposed"):
+            vals = []
+            for c, _, d in cols:
+                m, sd = agg(path + [p, c])
+                vals.append("n/a" if np.isnan(m) else f(m, sd, d))
+            lines.append(f"| {lab} | {p} | " + " | ".join(vals) + " |")
+    return "\n".join(lines)
+
+
+def table_sets():
+    s0 = seeds[0]
+    sw = R[s0].get("set_sweep", {})
+    lines = ["| \u03b1_set | Prep/h | CHO-set coverage | Unprepared HO/h | Failures/h | Energy J/h |", "| --- " * 6 + "|"]
+    for al, v in sw.items():
+        lines.append(f"| {al} | {v['prep']:.0f} | {v['set_cov']:.3f} | {v['unprep']:.2f} | {v['fail']:.2f} | {v['energy']:.1f} |")
+    return "\n".join(lines)
+
+
+def fig_storm(path):
+    fig, axs = plt.subplots(1, 3, figsize=(7.2, 2.5))
+    for s in seeds:
+        d = R[s]["ood"]["storm"]
+        for key, ax, lab in (("th_st_trace", axs[0], "Stay threshold \u03bb_st"), ("th_r_trace", axs[1], "Relax threshold \u03c4_r")):
+            on = np.array(d["Proposed"][key])
+            off = np.array(d["w/o online adaptation"][key])
+            t = np.arange(len(on)) * 60 / 60.0
+            ax.plot(t, on, color=PROP, lw=1.2, label="CR-PHO+ (online)" if s == seeds[0] else None)
+            ax.plot(t, off, color=BASE, lw=1.2, ls="--", label="Offline bins only" if s == seeds[0] else None)
+            ax.set_title(lab, fontsize=8.5, loc="left")
+            ax.set_xlabel("Time (min); wind 5 \u2192 15 m/s")
+    axs[0].legend(fontsize=6.5, frameon=False)
+    ax = axs[2]
+    names = [("CR-PHO (offline)", BASE, "Offline v1"), ("w/o online adaptation", "#fdba74", "Bins, no online"), ("Proposed", PROP, "CR-PHO+")]
+    x = np.arange(len(OODS) + 1)
+    wdt = 0.26
+    for j, (p, c, lab) in enumerate(names):
+        vals = [agg(["policy", p, "relax_miss"])[0]] + [agg(["ood", o, p, "relax_miss"])[0] for o, _ in OODS]
+        ax.bar(x + (j - 1) * wdt, vals, wdt, color=c, label=lab)
+    ax.axhline(0.05, color=ACC, ls="--", lw=1)
+    ax.set_xticks(x)
+    ax.set_xticklabels(["In-dist.", "U=15", "Tide", "Layout", "Storm"], fontsize=7)
+    ax.set_title("Relaxation miss rate", fontsize=8.5, loc="left")
+    ax.legend(fontsize=6.2, frameon=False)
+    for a in axs:
+        a.grid(color=GRID, lw=0.6)
+        a.set_axisbelow(True)
+    fig.tight_layout()
+    fig.savefig(path, dpi=300)
+    plt.close(fig)
+
+
 def fig_main(path):
     names = MAIN
-    short = ["A3-Std", "A3-Rob.", "A3-R16", "A3-Rob.\n-Edge", "CHO", "KF-PHO", "DNN-PHO", "HGB-PHO", "CR-PHO"]
+    short = ["A3-Std", "A3-Rob.", "A3-R16", "A3-Rob.\n-Edge", "CHO", "KF-PHO", "DNN-PHO", "HGB-PHO", "CR-PHO\noffline", "CR-PHO+"]
     col = [PROP if n == "Proposed" else BASE for n in names]
     fig, axs = plt.subplots(1, 3, figsize=(7.2, 2.7))
     for ax, key, lab, logy in ((axs[0], "fail", "HOF + RLF per hour", True), (axs[1], "out", "Outage (s per hour)", True)):
@@ -135,7 +195,7 @@ def fig_seastate(path):
                 ys.append(np.mean(vals))
                 es.append(np.std(vals))
             ax.errorbar(range(3), ys, yerr=es, color=c, marker=mk, ms=4, lw=1.4, capsize=2,
-                        label=p.replace("Proposed", "CR-PHO"))
+                        label=p.replace("Proposed", "CR-PHO+"))
         ax.set_xticks(range(3))
         ax.set_xticklabels(["Calm\nU<6", "Moderate\n6–10", "Rough\nU>10"], fontsize=7)
         if key == "ho":
@@ -196,10 +256,13 @@ if __name__ == "__main__":
     out.append("## Pred\n" + table_pred())
     out.append("## Robust/OOD\n" + table_robust_ood())
     out.append("## OOD pred\n" + table_ood_pred())
+    out.append("## Audit\n" + table_audit())
+    out.append("## Sets\n" + table_sets())
     for s in seeds:
         out.append(f"seed {s} thr {R[s]['thr']} T {R[s]['T']:.3f} ece_raw {R[s]['ece_raw']:.4f}")
     open("results/tables.md", "w").write("\n\n".join(out))
     fig_main("figures/fig4_main.png")
     fig_seastate("figures/fig5_seastate.png")
     fig_calib("figures/fig6_calib.png")
+    fig_storm("figures/fig7_storm.png")
     print("\n\n".join(out))

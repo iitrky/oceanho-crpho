@@ -14,6 +14,8 @@ from oceanho.conformal import ltt_threshold, mondrian_lower, ece, reliability
 
 N_TR, N_CAL, N_TE, T_H = (120, 40, 60, 7200.0) if not os.environ.get("QUICK") else (16, 8, 8, 1800.0)
 ALPHA_HO, ALPHA_STAY, DELTA, DELTA_R = 0.10, 0.02, 0.05, 0.05
+ALPHA_SET, EPS_ST = 0.05, 0.005          # CHO-set miscoverage target, online joint stay-error target
+HS_EDGES = (1.0, 2.0)                      # IMU sea-state bins (m)
 NF_RSRP = 8
 
 
@@ -60,6 +62,13 @@ def summarize(res):
     out = {k: float(np.mean(res[k])) for k in keys}
     out["pp_ratio"] = float(np.sum(res["pp"]) / max(np.sum(res["ho"]), 1e-9))
     out["fail"] = out["hof"] + out["rlf"]
+    out["unprep"] = float(np.mean(res["unprep"]))
+    out.update(audit(res))
+    if res.get("th_st") is not None:
+        out["th_st_trace"] = np.asarray(res["th_st"]).mean(1).tolist()
+        out["th_r_trace"] = np.asarray(res["th_r"]).mean(1).tolist()
+    if res.get("th_q") is not None:
+        out["th_q_trace"] = np.asarray(res["th_q"]).mean(1).tolist()
     m = res["moored"].astype(bool)
     out["ho_moored"] = float(np.mean(res["ho"][m])) if m.any() else np.nan
     out["ho_drift"] = float(np.mean(res["ho"][~m]))
@@ -113,6 +122,65 @@ def calibrate(pred, Xc, yc, zc, use_ts=True):
     return lam_ho, lam_st, t_relax, tr_ho, tr_st
 
 
+def sea_bin(Xraw):
+    """Sea-state bin from the IMU heave-std feature of the latest epoch (column 24)."""
+    return np.digitize(4.0 * Xraw[:, -1, 24], HS_EDGES)
+
+
+def conformal_set_q(P, y, alpha):
+    """Split-conformal LAC threshold over neighbour classes for epochs whose label is a handover."""
+    m = y >= 1
+    s = np.sort(1.0 - P[m, y[m]])
+    n = len(s)
+    if n < 20:
+        return 1.0
+    j = min(int(np.ceil((n + 1) * (1 - alpha))), n)
+    return float(s[j - 1])
+
+
+def calibrate_bins(pred, Xc, yc, zc, min_n=300):
+    """Sea-state-conditional (Mondrian) calibration: LTT thresholds, relaxation threshold and
+    conformal CHO-set threshold per IMU sea-state bin, falling back to the pooled value for sparse bins.
+    Temperature must already be fitted."""
+    P, q = pred.proba(Xc)
+    k, pk = P.argmax(1), P.max(1)
+    hb = sea_bin(Xc)
+    pooled = None
+    out = {"lam_ho": [], "lam_st": [], "t_relax": [], "q_set": [], "n": []}
+    def one(mask):
+        m = mask & (k >= 1)
+        lh, _ = ltt_threshold(pk[m], (k[m] != yc[m]).astype(int), ALPHA_HO, DELTA / 6)
+        m0 = mask & (k == 0)
+        ls, _ = ltt_threshold(pk[m0], (k[m0] != yc[m0]).astype(int), ALPHA_STAY, DELTA / 6,
+                              grid=np.round(np.arange(0.999, 0.499, -0.001), 3))
+        tr = mondrian_lower(q[mask & (zc > 0)], DELTA_R)
+        qs = conformal_set_q(P[mask], yc[mask], ALPHA_SET)
+        return lh, ls, tr, qs
+    pooled = one(np.ones(len(yc), bool))
+    for b in range(3):
+        mask = hb == b
+        vals = one(mask) if mask.sum() >= min_n and (mask & (zc > 0)).sum() >= 50 else pooled
+        for key, v in zip(("lam_ho", "lam_st", "t_relax", "q_set"), vals):
+            out[key].append(float(v))
+        out["n"].append(int(mask.sum()))
+    out["pooled"] = [float(v) for v in pooled]
+    return out
+
+
+def audit(res):
+    """Empirical guarantee audit from genie labels (evaluation only)."""
+    hrs = T_H / 3600.0
+    st_acc = np.sum(res["stayacc"]) * hrs
+    return dict(stay_joint=float(np.sum(res["stay_err"]) / max(np.sum(res["stay_n"]), 1)),
+                stay_cond=float(np.sum(res["stay_err"]) / max(st_acc, 1)),
+                relax_miss=float(np.sum(res["relax_miss"]) / max(np.sum(res["zpos"]), 1)),
+                set_cov=float(np.sum(res["set_cov"]) / max(np.sum(res["ypos"]), 1)) if np.sum(res["ypos"]) else float("nan"),
+                set_size=float(np.sum(res["set_size"]) / max(np.sum(res["stay_n"]), 1)),
+                fb_stay_joint=float(np.sum(res["fb_err_st"]) / max(np.sum(res["fb_n_st"]), 1)),
+                fb_relax_miss=float(np.sum(res["fb_miss_r"]) / max(np.sum(res["fb_pos_r"]), 1)),
+                fb_set_miss=float(np.sum(res["fb_miss_q"]) / max(np.sum(res["fb_pos_q"]), 1)))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--seeds", type=int, nargs="+", default=[0, 1, 2])
@@ -164,6 +232,9 @@ def main():
         R["T"] = float(preds["prop"].net.T)
         R["ltt_ho_trace"] = [list(map(float, t)) for t in cal["prop"][3]]
         R["thr"] = {k_: [float(v) for v in cal[k_][:3]] for k_ in cal}
+        cb = {k_: calibrate_bins(preds[k_], Xc, yc, zc) for k_ in ("prop", "noatt", "nophys")}
+        R["thr_bins"] = cb["prop"]
+        print(f"[seed {seed}] bin thresholds {json.dumps(cb['prop'])}", flush=True)
         # risk-coverage curve (test) for proposed
         k_t, pk_t = P_ts.argmax(1), P_ts.max(1)
         rc = []
@@ -195,26 +266,41 @@ def main():
             "KF-PHO": Policy("kf", 3.0),
             "DNN-PHO": Policy("pred", 4.0, 0.64, predictor=preds["dnn"], lam_ho=0.5),
             "HGB-PHO": Policy("pred", 4.0, 0.64, predictor=preds["hgb"], lam_ho=0.5),
-            "Proposed": Policy("pred", 4.0, 0.64, predictor=preds["prop"], lam_ho=lh, lam_stay=ls_,
-                               relax="pred", t_relax=trx),
-            # ablations
-            "w/o attention": Policy("pred", 4.0, 0.64, predictor=preds["noatt"], lam_ho=cal["noatt"][0],
-                                    lam_stay=cal["noatt"][1], relax="pred", t_relax=cal["noatt"][2]),
-            "w/o physics": Policy("pred", 4.0, 0.64, predictor=preds["nophys"], lam_ho=cal["nophys"][0],
-                                  lam_stay=cal["nophys"][1], relax="pred", t_relax=cal["nophys"][2]),
-            "w/o risk control": Policy("pred", 4.0, 0.64, predictor=preds["prop"], lam_ho=0.5, lam_stay=0.5,
-                                       relax="pred", t_relax=float(np.quantile(q_ts, 0.5))),
-            "w/o stay gate": Policy("pred", 4.0, 0.64, predictor=preds["prop"], lam_ho=lh, lam_stay=1.01,
-                                    relax="pred", t_relax=trx),
-            "w/o relaxation": Policy("pred", 4.0, 0.64, predictor=preds["prop"], lam_ho=lh, lam_stay=ls_),
+            "CR-PHO (offline)": Policy("pred", 4.0, 0.64, predictor=preds["prop"], lam_ho=lh, lam_stay=ls_,
+                                       relax="pred", t_relax=trx),
         }
+        def full(pk_, **over):
+            c = cb[pk_]
+            kw = dict(lam_ho=c["lam_ho"], lam_stay=c["lam_st"], relax="pred", t_relax=c["t_relax"],
+                      q_set=c["q_set"], online=True, eps_st=EPS_ST, delta_r=DELTA_R, alpha_set=ALPHA_SET)
+            kw.update(over)
+            return Policy("pred", 4.0, 0.64, predictor=preds[pk_], **kw)
+        cp = cb["prop"]["pooled"]
+        pols["Proposed"] = full("prop")
+        pols["w/o online adaptation"] = full("prop", online=False)
+        pols["w/o sea-state bins"] = full("prop", lam_ho=cp[0], lam_stay=cp[1], t_relax=cp[2], q_set=cp[3])
+        pols["w/o conformal CHO sets"] = full("prop", q_set=None)
+        pols["w/o attention"] = full("noatt")
+        pols["w/o physics"] = full("nophys")
+        pols["w/o risk control"] = Policy("pred", 4.0, 0.64, predictor=preds["prop"], lam_ho=0.5, lam_stay=0.5,
+                                          relax="pred", t_relax=float(np.quantile(q_ts, 0.5)))
+        pols["w/o stay gate"] = full("prop", lam_stay=1.01)
+        pols["w/o relaxation"] = full("prop", relax="none")
         R["policy"] = {}
         for name, p in pols.items():
             R["policy"][name] = summarize(run(te, dep, p, seed=seed + 11))
-            print(f"[seed {seed}] {name:18s} {json.dumps({k: (round(v, 3) if not isinstance(v, dict) else None) for k, v in R['policy'][name].items()})}", flush=True)
+            print(f"[seed {seed}] {name:18s} {json.dumps({k: (round(v, 4) if isinstance(v, float) else None) for k, v in R['policy'][name].items()})}", flush=True)
+        # ------------------------------ CHO-set sensitivity ------------------------------
+        if seed == 0:
+            R["set_sweep"] = {}
+            P_c, _ = preds["prop"].proba(Xc)
+            for al in (0.01, 0.05, 0.10, 0.20):
+                qs = conformal_set_q(P_c, yc, al)
+                R["set_sweep"][al] = summarize(run(te, dep, full("prop", q_set=qs), seed=seed + 11))
+                print(f"[seed {seed}] set alpha {al}: prep {R['set_sweep'][al]['prep']:.1f} cov {R['set_sweep'][al]['set_cov']:.3f} fail {R['set_sweep'][al]['fail']:.3f}", flush=True)
         # ------------------------------ robustness ------------------------------
         R["robust"] = {}
-        for name in ("A3-Std", "A3-Robust-Edge", "CHO", "HGB-PHO", "Proposed"):
+        for name in ("A3-Robust-Edge", "CHO", "CR-PHO (offline)", "Proposed"):
             R["robust"][name + "|noise3dB"] = summarize(run(te, dep, pols[name], seed=seed + 13, sig_meas=3.0))
             R["robust"][name + "|gnss_off"] = summarize(run(te, dep, pols[name], seed=seed + 13, gnss_off=True))
         del te
@@ -222,12 +308,14 @@ def main():
         R["ood"] = {}
         oods = {"very_rough": dict(dep=dep, kw=dict(U=15.0)),
                 "fast_tide": dict(dep=dep, kw=dict(tide_amp=2.6)),
-                "new_layout": dict(dep=Deployment("shifted"), kw={})}
+                "new_layout": dict(dep=Deployment("shifted"), kw={}),
+                "storm": dict(dep=dep, kw=dict(storm=(5.0, 15.0)))}
         for on, spec in oods.items():
             ot = make_set(spec["dep"], 30 if not os.environ.get("QUICK") else 6, 4000 + seed, T=T_H, **spec["kw"])
             Xo, yo, zo = collect(ot, spec["dep"], seed + 17, keep_neg=1.0, rec_every=4)
             R["ood"][on] = {"pred": pred_metrics(preds["prop"], Xo, yo, zo, lh, ls_, trx)}
-            for name in ("A3-Std", "A3-Robust-Edge", "CHO", "HGB-PHO", "Proposed"):
+            for name in ("A3-Std", "A3-Robust-Edge", "CHO", "HGB-PHO", "CR-PHO (offline)",
+                         "w/o online adaptation", "Proposed"):
                 R["ood"][on][name] = summarize(run(ot, spec["dep"], pols[name], seed=seed + 19))
             print(f"[seed {seed}] OOD {on}: {json.dumps(R['ood'][on]['pred'])}", flush=True)
             del ot

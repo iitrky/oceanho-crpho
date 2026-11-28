@@ -27,7 +27,7 @@ def drift_velocity(n, rng, U, tide_amp, wind_dir, tau_ou=300.0, sig_ou=0.08):
 
 
 def make_buoy(dep, rng, shadow, T=7200.0, U=None, tide_amp=None, moored=None,
-              gnss_noise=2.0, imu_noise=0.05):
+              gnss_noise=2.0, imu_noise=0.05, storm=None):
     n = int(T / DT)
     t = np.arange(n) * DT
     if U is None:
@@ -64,9 +64,23 @@ def make_buoy(dep, rng, shadow, T=7200.0, U=None, tide_amp=None, moored=None,
                     vel[i:, d] *= -1
                     q[d] = np.clip(q[d], lo, hi)
             pos[i] = q
-    eta, tx, ty, hs, comp = pm_waves(U, t, rng)
+    if storm is None:
+        eta, tx, ty, hs, comp = pm_waves(U, t, rng)
+        w_st = None
+        sigma_h = hs / 4.0
+    else:
+        # non-stationary sea: linear cross-fade from wind speed storm[0] to storm[1] over the trace
+        U = storm[1]
+        wd = rng.uniform(0, 2 * np.pi)
+        e0, x0, y0_, h0, c0 = pm_waves(storm[0], t, rng, mean_dir=wd)
+        e1, x1, y1_, h1, c1 = pm_waves(storm[1], t, rng, mean_dir=wd)
+        w_st = (t / t[-1])
+        eta = (1 - w_st) * e0 + w_st * e1
+        tx = (1 - w_st) * x0 + w_st * x1
+        ty = (1 - w_st) * y0_ + w_st * y1_
+        hs = float(np.mean((1 - w_st) * h0 + w_st * h1))
+        sigma_h = (((1 - w_st) * h0 + w_st * h1) / 4.0)[:, None]
     hr = np.clip(1.0 + eta, 0.2, None)
-    sigma_h = hs / 4.0
     dvec = dep.xy[None, :, :] - pos[:, None, :]          # (n, C, 2)
     D = np.linalg.norm(dvec, axis=2)
     az = np.arctan2(dvec[..., 1], dvec[..., 0])
@@ -76,7 +90,13 @@ def make_buoy(dep, rng, shadow, T=7200.0, U=None, tide_amp=None, moored=None,
     g_tilt = np.maximum(-12.0 * (th / 30.0) ** 2, -20.0)
     # wave-crest blockage toward each gNB (azimuth of the mean position)
     az0 = np.arctan2(dvec[:, :, 1].mean(0), dvec[:, :, 0].mean(0))
-    crest, d_obs = crest_heights(t, comp, az0)
+    if w_st is None:
+        crest, d_obs = crest_heights(t, comp, az0)
+    else:
+        ca, da = crest_heights(t, c0, az0)
+        cb, db = crest_heights(t, c1, az0)
+        crest = (1 - w_st[:, None]) * ca + w_st[:, None] * cb
+        d_obs = (1 - w_st[:, None]) * da + w_st[:, None] * db
     h_los = hr[:, None] + (dep.h[None, :] - hr[:, None]) * d_obs / D
     l_blk = knife_edge_db(crest - h_los, d_obs, dep.lam)
     sh = shadow(pos[:, 0], pos[:, 1])
@@ -91,7 +111,7 @@ def make_buoy(dep, rng, shadow, T=7200.0, U=None, tide_amp=None, moored=None,
     return dict(rsrp=rsrp, rsrp_ls=rsrp_ls, pos=pos_obs.astype(np.float32),
                 vel=vel_obs.astype(np.float32), heave=acc.astype(np.float32),
                 tilt=tilt_obs.astype(np.float32), U=U, hs=hs, moored=moored,
-                tide=tide_amp, sigma_h=sigma_h)
+                tide=tide_amp, sigma_h=float(np.mean(sigma_h)))
 
 
 def make_set(dep, n_buoys, seed, T=7200.0, **kw):

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Reproduce every number and figure in the paper (about 1 h on 2 CPU cores).
+# Reproduce every number and figure in the paper (about 1.5 h on 2 CPU cores).
 set -euo pipefail
 python -m oceanho.model                         # gradient check
 python tests/test_core.py                       # unit tests

@@ -1,13 +1,13 @@
 # OceanHO and CR-PHO: implementation guide
 
-This guide documents every module of the repository, how each part maps to the equations of the paper, and how to reproduce each table and figure. Equation numbers refer to the manuscript *Conformal Risk Controlled Predictive Handover for Energy Efficient 5G Ocean IoT Buoys*.
+This guide documents every module of the repository, how each part maps to the equations of the paper, and how to reproduce each table and figure. Equation numbers refer to the manuscript *Sea State Adaptive Conformal Handover Control for Energy Efficient 5G Ocean IoT Buoys*.
 
 ## 1. Overview
 
 The repository has two layers.
 
 1. **OceanHO sandbox** (`oceanho/channel.py`, `oceanho/traces.py`, `oceanho/engine.py`). It generates buoy traces at a 0.2 s step and replays them through a vectorised 5G NR connected-mode mobility engine with an energy model.
-2. **CR-PHO method** (`oceanho/model.py`, `oceanho/conformal.py`, plus the policy logic in `engine.py`). It contains the two-head temporal attention predictor, temperature scaling, Learn-then-Test (LTT) thresholds and the Mondrian conformal relaxation threshold.
+2. **CR-PHO+ method** (`oceanho/model.py`, `oceanho/conformal.py`, the calibration functions in `run_experiments.py` and the policy logic in `engine.py`). It contains the two-head temporal attention predictor, temperature scaling, sea-state-conditional Learn-then-Test (LTT) thresholds, conformal CHO candidate sets, the Mondrian relaxation threshold and the online self-feedback loop.
 
 `run_experiments.py` ties them together: data generation, training, calibration, the eight baselines, the ablations, robustness and out-of-distribution (OOD) tests. Everything is pure NumPy, SciPy, scikit-learn and Matplotlib on CPU. No GPU or deep-learning framework is needed.
 
@@ -99,6 +99,18 @@ Parameter count with F = 27, W = 16, d = 32: 6,725. Multiply-accumulates per inf
 | `cp_upper(k, n, delta)` | Clopper-Pearson upper bound (diagnostics). | |
 | `ece(P, y)`, `reliability(P, y)` | Expected calibration error and reliability-diagram bins. | Table 5, Fig. 6 |
 
+### 3.6 CR-PHO+ additions (paper Sections 4.3-4.6)
+
+| Element | Where | Paper |
+| --- | --- | --- |
+| Sea-state bin from IMU heave std (bins at 4*sigma = 1 m and 2 m) | `engine.HS_BINS`, `run_experiments.sea_bin` | Eq. (26) |
+| Per-bin LTT, Mondrian and set thresholds (pooled fallback below 300 epochs) | `run_experiments.calibrate_bins` | Eq. (25)-(30), Prop. 1 |
+| Split-conformal CHO candidate set threshold | `run_experiments.conformal_set_q`; applied via `Policy(q_set=...)` | Eq. (28), Prop. 2 |
+| CHO preparation limited to the set; uncertified targets need HOM + 3 dB for 1.4 s | `engine.run` (CHO branch, `UNPREP_*`) | Section 4.4 |
+| Online offsets theta, phi, psi updated from delayed self-labels (23 s / 50 s) built from stored L3 | `engine.run` (`Policy(online=True)`; `d_st`, `d_r`, `d_q`) | Eq. (31), Prop. 3 |
+| Genie audit of stay error, relaxation miss, set coverage | `engine.run` counters, `run_experiments.audit` | Table 6 |
+| Non-stationary storm traces (wind ramp) | `traces.make_buoy(storm=(U0, U1))` | Section 5.2 |
+
 ## 4. Pipeline (`run_experiments.py`)
 
 For each seed:
@@ -106,10 +118,10 @@ For each seed:
 1. **Training data**: 120 buoys x 2 h, recorded every epoch under A3 with random relaxation segments; all handover/imminence epochs plus 20 % of stay epochs (about 198 k segments).
 2. **Calibration and test data**: 40 and 60 buoys x 2 h, recorded every 4 s with natural label frequencies.
 3. **Models**: CR-PHO predictor, mean-pooling ablation, RSRP-only ablation (12 epochs each); DNN-PHO (scikit-learn MLP 64-64 on RSRP features); HGB-PHO (histogram gradient boosting on all features of the last 8 s).
-4. **Calibration**: temperature scaling; `ltt_threshold` for handover (alpha 0.10) and stay (alpha 0.02) decisions with delta/2 each; `mondrian_lower` with delta_r 0.05.
-5. **Policies**: the 8 baselines, CR-PHO and 5 ablations on the same test fleet.
+4. **Calibration**: temperature scaling; pooled thresholds for the offline baseline; `calibrate_bins` for CR-PHO+ (LTT with delta/6 per bin and decision type, Mondrian relaxation threshold, conformal set threshold with alpha_set 0.05).
+5. **Policies**: the 9 baselines (including CR-PHO offline), CR-PHO+ and 8 ablations on the same test fleet; CHO-set sweep on seed 0.
 6. **Robustness**: 3 dB L1 error and lost GNSS velocity.
-7. **OOD**: U = 15 m/s, tidal amplitude 2.6 m/s and the shifted layout (30 buoys each).
+7. **OOD**: U = 15 m/s, tidal amplitude 2.6 m/s, the shifted layout and a 5 to 15 m/s storm (30 buoys each).
 
 Thresholds used: alpha_HO = 0.10, alpha_st = 0.02, delta = 0.05, delta_r = 0.05 (constants at the top of the file). `QUICK=1` shrinks every fleet for a fast smoke test.
 
@@ -119,20 +131,20 @@ Thresholds used: alpha_HO = 0.10, alpha_st = 0.02, delta = 0.05, delta_r = 0.05 
 | --- | --- | --- |
 | Gradient check | `python -m oceanho.model` | console |
 | Unit tests | `python -m pytest -q tests` (or `python tests/test_core.py`) | console |
-| Tables 4-7, Figs. 4-6 | `python run_experiments.py --seeds 0 1 2 --out results` then `python make_result_figs.py results/results.json` | `results/results.json`, `results/tables.md`, `figures/fig4-6*.png` |
-| Sensitivity (Section 6.4) | `python sensitivity.py` | `results/sensitivity.json` |
+| Tables 4-8, Figs. 4-7 | `python run_experiments.py --seeds 0 1 2 --out results` then `python make_result_figs.py results/results.json` | `results/results.json`, `results/tables.md`, `figures/fig4-7*.png` |
+| Offline alpha_HO sensitivity (Section 6.5) | `python sensitivity.py` | `results/sensitivity_offline_alphaHO.json` |
 | Figs. 1-3 | `python make_system_figs.py` | `figures/fig1-3*.png` |
 | Everything | `bash reproduce.sh` | all of the above |
 
-Measured run time on 2 CPU cores: about 14-18 min per seed for `run_experiments.py`, 4.5 min for `sensitivity.py`. Peak memory is about 3 GB. Results are deterministic for a given seed and library version; small numerical differences can appear across NumPy or scikit-learn versions.
+Measured run time on 2 CPU cores: about 15-30 min per seed for `run_experiments.py`, 4.5 min for `sensitivity.py`. Peak memory is about 3 GB per seed, so on an 8 GB machine run at most two seeds in parallel. Results are deterministic for a given seed and library version; small numerical differences can appear across NumPy or scikit-learn versions.
 
 ## 6. Extending the sandbox
 
 * **New deployment**: add a branch in `Deployment.__init__` with gNB coordinates and heights.
 * **New baseline**: add a `mode` branch in `engine.run` or reuse `mode="pred"` with any object exposing `ftype` and `proba(X) -> (P, q)`.
-* **Different risk targets**: change `ALPHA_HO`, `ALPHA_STAY`, `DELTA`, `DELTA_R` in `run_experiments.py`.
+* **Different risk targets**: change `ALPHA_HO`, `ALPHA_STAY`, `DELTA`, `DELTA_R`, `ALPHA_SET`, `EPS_ST` in `run_experiments.py`, and the step sizes in `Policy`.
 * **Field data**: replace `traces.make_set` with loaders that fill the same arrays (`rsrp`, `rsrp_ls` or long-window drive-test averages, `pos`, `vel`, `heave`, `tilt`).
 
 ## 7. Assumptions and limitations
 
-All results are simulation-based. Energy constants are assumptions consistent with a RedCap-class modem in the spirit of 3GPP TR 38.840, not chipset measurements. Labels use a genie large-scale RSRP. The LTT and conformal guarantees assume exchangeable calibration and deployment data; the OOD tests show where that assumption breaks.
+All results are simulation-based. Energy constants are assumptions consistent with a RedCap-class modem in the spirit of 3GPP TR 38.840, not chipset measurements. Labels use a genie large-scale RSRP. The offline LTT and conformal guarantees assume exchangeable calibration and deployment data; the online loop gives long-run guarantees on self-labels without that assumption. CHO retains fewer radio link failures than CR-PHO+.

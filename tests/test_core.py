@@ -50,6 +50,37 @@ def test_mondrian_coverage():
     assert np.mean(miss) <= 0.05 + 0.005
 
 
+def test_online_bound_adversarial():
+    """Proposition 3: delayed online update keeps long-run error below target + excess, for an adversarial stream."""
+    r = np.random.default_rng(3)
+    T, D, gamma, eps, theta_bar = 20000, 23, 0.05, 0.005, 0.5
+    theta, pend, errs = 0.0, [], []
+    for t in range(T):
+        accept = theta < theta_bar                       # theta >= theta_bar means no acceptance
+        p_err = 0.9 if (t // 2000) % 2 else 0.001        # regime switches every 2000 steps
+        e = float(accept and r.random() < p_err)
+        errs.append(e)
+        pend.append(e)
+        if len(pend) > D:
+            theta += gamma * (pend.pop(0) - eps)
+    bound = eps + (theta_bar + gamma * (D + 1)) / (gamma * T)
+    assert np.mean(errs) <= bound + 1e-9, (np.mean(errs), bound)
+
+
+def test_engine_online_sets():
+    dep = Deployment()
+    tr = make_set(dep, 3, 1, T=600.0, storm=(5.0, 12.0))
+
+    class Dummy:
+        ftype = "full"
+        def proba(self, X):
+            P = np.zeros((len(X), 4)); P[:, 0] = 0.9; P[:, 1] = 0.06; P[:, 2] = 0.04
+            return P, np.full(len(X), 0.01)
+    res = run(tr, dep, Policy("pred", 4.0, 0.64, predictor=Dummy(), lam_ho=1.01, lam_stay=0.95,
+                               relax="pred", t_relax=0.05, q_set=0.93, online=True))
+    assert np.all(np.isfinite(res["energy"])) and res["th_q"] is not None
+
+
 def test_engine_smoke():
     dep = Deployment()
     tr = make_set(dep, 4, 0, T=300.0)
@@ -60,6 +91,7 @@ def test_engine_smoke():
 
 
 if __name__ == "__main__":
-    for f in (test_gradients, test_ltt_controls_risk, test_mondrian_coverage, test_engine_smoke):
+    for f in (test_gradients, test_ltt_controls_risk, test_mondrian_coverage, test_online_bound_adversarial,
+              test_engine_online_sets, test_engine_smoke):
         f()
         print("ok", f.__name__)
