@@ -1,0 +1,33 @@
+From b5cea5eb560d8587d7b0c3e3d4feca950cce1742 Mon Sep 17 00:00:00 2001
+From: "G. Arul Dalton" <noreply@example.com>
+Date: Tue, 1 Dec 2026 05:12:02 +0000
+Subject: [PATCH] README: repository URL and full paper title
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01Qt3cFcWQnc4DnhtAP3x2F8
+---
+ README.md | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/README.md b/README.md
+index 6849c6e..4317b9a 100644
+--- a/README.md
++++ b/README.md
+@@ -1,4 +1,4 @@
+-# OceanHO: Risk-Controlled Handover Abstention and Measurement Relaxation for 5G Ocean IoT Buoys
++# OceanHO: Risk Controlled Handover Abstention and Measurement Relaxation for Energy Efficient 5G Ocean IoT Buoys
+ 
+ Official code for the paper **"Risk Controlled Handover Abstention and Measurement Relaxation for Energy Efficient 5G Ocean IoT Buoys"** by G. Arul Dalton and S. Marisargunam (submitted to *IEEE Internet of Things Journal*).
+ 
+@@ -82,7 +82,7 @@ Start with [`docs/IMPLEMENTATION.md`](docs/IMPLEMENTATION.md) for a full walk-th
+ Python 3.10 or newer. No GPU is needed.
+ 
+ ```bash
+-git clone https://github.com/<your-account>/oceanho-crpho.git
++git clone https://github.com/iitrky/oceanho-crpho.git
+ cd oceanho-crpho
+ pip install -r requirements.txt
+ ```
+-- 
+2.43.0
+
