@@ -1,6 +1,6 @@
-# OceanHO: Sea-State Adaptive Conformal Handover Control for 5G Ocean IoT Buoys
+# OceanHO: Risk-Controlled Handover Abstention and Measurement Relaxation for 5G Ocean IoT Buoys
 
-Official code for the paper **"Sea State Adaptive Conformal Handover Control for Energy Efficient 5G Ocean IoT Buoys"** (submitted to *IETE Technical Review*).
+Official code for the paper **"Risk Controlled Handover Abstention and Measurement Relaxation for 5G Ocean IoT Buoys"** by G. Arul Dalton and S. Marisargunam (submitted to *IETE Technical Review*).
 
 OceanHO is a pure-NumPy sandbox for 5G NR mobility at sea. It simulates drifting and moored buoys, wave-induced heave, tilt and crest diffraction, rough-sea two-ray propagation and the 3GPP connected-mode procedures (L3 filtering, A3, CHO, RLM/RLF, RRM relaxation) with an energy model. On top of it, **CR-PHO+** adds:
 
@@ -25,6 +25,18 @@ OceanHO is a pure-NumPy sandbox for 5G NR mobility at sea. It simulates drifting
 Under four shifted conditions (U = 15 m/s, 2.6 m/s tides, unseen layout, 5 to 15 m/s storm), only CR-PHO+ kept all three audited error rates (stay error, relaxation miss, CHO-set coverage) on target. CHO keeps fewer radio link failures; see the paper for the full trade-off.
 
 The full tables are in `results/tables.md`. Every number in the paper can be regenerated with `reproduce.sh`.
+
+### Statistical significance
+
+`stats_tests.py` runs two-sided paired Wilcoxon signed-rank tests on per-buoy outcomes
+(180 paired test buoys from three seeds), Holm-corrected within each metric. Against CHO, the
+reductions in handovers, preparations, outage and energy are significant (p < 1e-22); the
+difference in failures is not (p = 0.28). Per-buoy arrays are in `results/perbuoy/`, test
+results in `results/stats_wilcoxon.json`. Regenerate them with `STATS=1 python run_experiments.py --seeds <s>`.
+
+Note on proactive handover: the Learn-then-Test gate certified early handovers in only 3 of 9
+seed/sea-state pairs, so about 5 % of CR-PHO+ handovers are proactive. The gains come from
+certified stays (abstention), conformal CHO candidate sets and certified measurement relaxation.
 
 ## Repository layout
 

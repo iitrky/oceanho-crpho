@@ -192,6 +192,7 @@ def main():
     for seed in a.seeds:
         t0 = time.time()
         R = {}
+        PERBUOY = {}
         tr = make_set(dep, N_TR, 1000 + seed, T=T_H)
         X, y, z = collect(tr, dep, seed, keep_neg=0.2, rec_every=1)
         del tr
@@ -288,8 +289,18 @@ def main():
         pols["w/o relaxation"] = full("prop", relax="none")
         R["policy"] = {}
         for name, p in pols.items():
-            R["policy"][name] = summarize(run(te, dep, p, seed=seed + 11))
+            _res = run(te, dep, p, seed=seed + 11)
+            if os.environ.get("STATS"):
+                PERBUOY[name] = {k: np.asarray(_res[k], float) for k in ("ho", "pp", "hof", "rlf", "out", "energy", "prep", "lowsinr")}
+            R["policy"][name] = summarize(_res)
             print(f"[seed {seed}] {name:18s} {json.dumps({k: (round(v, 4) if isinstance(v, float) else None) for k, v in R['policy'][name].items()})}", flush=True)
+        if os.environ.get("STATS"):
+            np.savez(f"{a.out}/perbuoy_seed{seed}.npz", **{f"{n}|{k}": v for n, d_ in PERBUOY.items() for k, v in d_.items()})
+            allres[seed] = R
+            with open(f"{a.out}/results_stats.json", "w") as f:
+                json.dump(allres, f, indent=1)
+            print(f"[seed {seed}] per-buoy arrays saved ({time.time()-t0:.0f}s)", flush=True)
+            continue
         # ------------------------------ CHO-set sensitivity ------------------------------
         if seed == 0:
             R["set_sweep"] = {}

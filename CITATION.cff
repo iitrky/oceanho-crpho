@@ -1,18 +1,22 @@
 cff-version: 1.2.0
-message: "If you use this software, please cite the accompanying paper."
-title: "OceanHO: sea-state adaptive conformal handover control for 5G ocean IoT buoys"
+message: "If you use this software, please cite it as below."
+title: "OceanHO: risk-controlled handover abstention and measurement relaxation for 5G ocean IoT buoys"
 authors:
-  - family-names: "[Surname]"
-    given-names: "[Given names]"
-version: "2.0.0"
-date-released: "2026-11-19"
+  - family-names: "Dalton"
+    given-names: "G. Arul"
+  - family-names: "Marisargunam"
+    given-names: "S."
+version: 3.0.0
+date-released: "2026-12-01"
 license: MIT
 preferred-citation:
   type: article
-  title: "Sea State Adaptive Conformal Handover Control for Energy Efficient 5G Ocean IoT Buoys"
+  title: "Risk Controlled Handover Abstention and Measurement Relaxation for 5G Ocean IoT Buoys"
   authors:
-    - family-names: "[Surname]"
-      given-names: "[Given names]"
+    - family-names: "Dalton"
+      given-names: "G. Arul"
+    - family-names: "Marisargunam"
+      given-names: "S."
   journal: "IETE Technical Review"
   year: 2026
   notes: "Under review"
