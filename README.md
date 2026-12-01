@@ -1,4 +1,4 @@
-# OceanHO: Risk-Controlled Handover Abstention and Measurement Relaxation for 5G Ocean IoT Buoys
+# OceanHO: Risk Controlled Handover Abstention and Measurement Relaxation for Energy Efficient 5G Ocean IoT Buoys
 
 Official code for the paper **"Risk Controlled Handover Abstention and Measurement Relaxation for Energy Efficient 5G Ocean IoT Buoys"** by G. Arul Dalton and S. Marisargunam (submitted to *IEEE Internet of Things Journal*).
 
@@ -82,7 +82,7 @@ Start with [`docs/IMPLEMENTATION.md`](docs/IMPLEMENTATION.md) for a full walk-th
 Python 3.10 or newer. No GPU is needed.
 
 ```bash
-git clone https://github.com/<your-account>/oceanho-crpho.git
+git clone https://github.com/iitrky/oceanho-crpho.git
 cd oceanho-crpho
 pip install -r requirements.txt
 ```
