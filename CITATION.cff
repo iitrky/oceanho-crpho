@@ -6,17 +6,17 @@ authors:
     given-names: "G. Arul"
   - family-names: "Marisargunam"
     given-names: "S."
-version: 3.0.0
+version: 3.1.0
 date-released: "2026-12-01"
 license: MIT
 preferred-citation:
   type: article
-  title: "Risk Controlled Handover Abstention and Measurement Relaxation for 5G Ocean IoT Buoys"
+  title: "Risk Controlled Handover Abstention and Measurement Relaxation for Energy Efficient 5G Ocean IoT Buoys"
   authors:
     - family-names: "Dalton"
       given-names: "G. Arul"
     - family-names: "Marisargunam"
       given-names: "S."
-  journal: "IETE Technical Review"
+  journal: "IEEE Internet of Things Journal"
   year: 2026
   notes: "Under review"

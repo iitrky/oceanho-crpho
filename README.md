@@ -1,6 +1,6 @@
 # OceanHO: Risk-Controlled Handover Abstention and Measurement Relaxation for 5G Ocean IoT Buoys
 
-Official code for the paper **"Risk Controlled Handover Abstention and Measurement Relaxation for 5G Ocean IoT Buoys"** by G. Arul Dalton and S. Marisargunam (submitted to *IETE Technical Review*).
+Official code for the paper **"Risk Controlled Handover Abstention and Measurement Relaxation for Energy Efficient 5G Ocean IoT Buoys"** by G. Arul Dalton and S. Marisargunam (submitted to *IEEE Internet of Things Journal*).
 
 OceanHO is a pure-NumPy sandbox for 5G NR mobility at sea. It simulates drifting and moored buoys, wave-induced heave, tilt and crest diffraction, rough-sea two-ray propagation and the 3GPP connected-mode procedures (L3 filtering, A3, CHO, RLM/RLF, RRM relaxation) with an energy model. On top of it, **CR-PHO+** adds:
 
@@ -37,6 +37,23 @@ results in `results/stats_wilcoxon.json`. Regenerate them with `STATS=1 python r
 Note on proactive handover: the Learn-then-Test gate certified early handovers in only 3 of 9
 seed/sea-state pairs, so about 5 % of CR-PHO+ handovers are proactive. The gains come from
 certified stays (abstention), conformal CHO candidate sets and certified measurement relaxation.
+
+## Paper-to-code map
+
+| Paper (IoT-J manuscript) | Code |
+|---|---|
+| Drift, wave motion, two-ray loss, tilt, crest diffraction, RSRP and SINR, Eqs. (1)-(5) | `oceanho/channel.py`, `oceanho/traces.py` |
+| L3 filter, A3, CHO, RLM/RLF, relaxation, energy model, Eq. (6) | `oceanho/engine.py` (`run`, energy constants) |
+| Labels $y_t$, $z_t$, Eq. (7) | `oceanho/engine.py` (`epoch_targets`) |
+| Input features and prior, Eq. (9) | `oceanho/engine.py` (`build_features`) |
+| Two-head temporal attention network, Eqs. (10)-(11) | `oceanho/model.py` (`TemporalAttentionNet`) |
+| Learn-then-Test, Eq. (12), Proposition 1 | `oceanho/conformal.py` (`ltt_threshold`), `run_experiments.py` (`calibrate_bins`) |
+| Conformal CHO sets, Eq. (13), Proposition 2 | `run_experiments.py` (`conformal_set_q`), `oceanho/engine.py` (allowed-cell mask) |
+| Mondrian relaxation threshold | `oceanho/conformal.py` (`mondrian_lower`) |
+| Online offsets with delayed self-labels, Eq. (14), Proposition 3 | `oceanho/engine.py` (`Policy(online=True)`), `tests/test_core.py` (`test_online_bound_adversarial`) |
+| Baselines, ablations, OOD fleets, Tables IV-VII | `run_experiments.py` |
+| Paired Wilcoxon tests, Table V | `stats_tests.py`, `results/stats_wilcoxon.json`, `results/perbuoy/` |
+| Figures 1-7 | `make_system_figs.py`, `make_result_figs.py` |
 
 ## Repository layout
 
